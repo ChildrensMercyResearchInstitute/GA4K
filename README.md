@@ -9,8 +9,8 @@ The Children’s Mercy Research Institute is undertaking a research initiative t
 ## Release 1 (R1; 2022)
 
 This release contains high-quality long read sequencing data accompanying the analysis of first 1000+ probands and their familes (XXX et al; doi: YYY). The following describes the content of each subdirectory:
- - R1_pacbio_snv_vcf/ : High-quality PacBio small/single nucleotide variants (SNVs)
- - R1_pacbio_sv_vcf/ : High-quality PacBio structural variants (SVs) called with PBSV
+ - pacbio_snv_vcf/ : High-quality PacBio small/single nucleotide variants (SNVs)
+ - pacbio_sv_vcf/ : High-quality PacBio structural variants (SVs) called with PBSV
 Genome Build for the vcf files: GRCh38
 
 ## Release 2 (R2; 2026)
