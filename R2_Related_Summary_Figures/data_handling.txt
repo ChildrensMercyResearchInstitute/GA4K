@@ -1,0 +1,58 @@
+This document details the tools, parameters, and design decisions behind the
+structural-variant (SV) allele-frequency (AF) tables.
+
+Tools and Versions
+Sawfish; 2.0.3 (n=1832), 2.0.0 (n=103); Individual joint-call mode.
+bcftools; 1.22
+bedtools; 2.31.1; Interval overlap for annotation
+SVX; 0.6.0; SV merging
+Somalier; 0.3.0; Ancestry prediction
+GENCODE; v45 basic; GRCh38 Gene/feature annotation GFF3
+RepeatMasker; 3.0.1; UCSC hg38 5,683,690 intervals soft-masked
+
+Sawfish SV Calling:
+Filter InvBreakpoint, MinQUAL (QUAL < 10), MaxScoringDepth, ConflictingBreakpointGT. The PASS extract drops all of these. 
+Min SV size/quality thresholds at call time: 50 bp
+sawfish discover --threads 32 --ref "$REFERENCE" --bam "${SAMPLE_ID}.aligned.bam" 
+sawfish joint-call --threads 32 --sample
+
+Bcftools SV Extraction (autosomal):
+bcftools view --threads N -r chr1,chr2,…,chr22 -f PASS -s <proband> <sawfish.vcf.gz> 
+bcftools view --threads N -i '(INFO/SVTYPE="DEL" || INFO/SVTYPE="DUP" || INFO SVTYPE="INS" || INFO/SVTYPE="INV") -O z -o <proband>.filtered.vcf.gz
+bcftools index -t --threads N <proband>.filtered.vcf.gz
+bcftools query -f '%CHROM\t%POS\t%INFO/END\t%INFO/SVLEN\t%INFO/SVTYPE[\t%GT]\n' <proband>.filtered.vcf.gz
+
+SVX Merge:
+svx merge --vcf-list input_vcfs.fofn --svtype ALL --merge-constraint bbox_diameter --min-reciprocal-overlap 0.7 --sort-output --sort-tmp-dir <outdir>/tmp --sort-max-mem 32g -t N --io-threads N/2 --progress -O z -o cohort_svx_merged.vcf.gz
+
+Bedtools Annotation:
+bedtools intersect -a sv_query.bed -b gene.bed -wa -wb
+bedtools intersect -a sv_query.bed -b cds.bed  -wa -wb
+bedtools intersect -a sv_query.bed -b utr.bed  -wa -wb
+bedtools intersect -a sv_query.bed -b exon.bed -wa -wb
+bedtools intersect -a sv_query.bed -b rmsk.bed -wa -wb
+
+Somalier Ancestry Inference:
+somalier ancestry --labels ancestry-labels-1kg.tsv <1kg-somalier>/*.somalier ++ <query>/*.somalier -o somalier_ancestry.<date>
+
+AF Calculation:
+dosage = 1 (het:  0/1, 1/0); 2 (hom-alt: 1/1)
+AC = dosage over carrier probands
+AN = 2 × 1935 = 3870
+af_cohort = AC / AN
+count_cohort = number of distinct carrier probands
+AC_anc = dosage over carriers in ancestry 'anc'
+af_<anc> = AC_anc / (2 × N_anc)
+
+gnomAD-SV Comparison (non-merged catalogue):
+Reference: gnomAD-SV v4.1, GRCh38 whole-genome sites BED
+  https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/genome_sv/gnomad.v4.1.sv.sites.bed.gz
+Normalize: parse by header name: chrom,start,end,name,svtype,svlen,an,ac,af,predicted_lof,predicted_copy_gain
+  type map: DEL,DUP,INV kept; MCNV > CNV; autosomes only
+Match each non-merged GA4K record to a type-matched gnomAD record:
+  DEL/DUP/INV: bedtools intersect -a ga4k.bed -b gnomad.bed -f 0.5 -r -wo  (>=50% reciprocal overlap; keep max-overlap hit)
+  INS:         bedtools window   -w 250 -a ga4k.bed -b gnomad.bed         (breakpoints within +/-250 bp) and size ratio min(len_a,len_b)/max(len_a,len_b) >= 0.5    (keep nearest-breakpoint hit)
+GA4K = GA4K record with no qualifying gnomAD match
+match_rate = n_matched / n_ga4k (per type and ALL)
+Shared-site AF: Spearman rho over (af_ga4k, af_gnomad) at matched pairs (each callset's native AN) 
+gnomad_comparison (Data file 5): SV size distribution, allele-frequency spectrum, singleton proportion by size bin over 50 bp - 1 Mb; GA4K-SV, gnomAD-SV, Shared-SV
